@@ -1,0 +1,14 @@
+name: IPA
+on: [push, workflow_dispatch]
+jobs:
+  build:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: brew install xcodegen && xcodegen
+      - run: xcodebuild -project Escaner.xcodeproj -target Escaner -configuration Release -sdk iphoneos CODE_SIGNING_ALLOWED=NO SYMROOT="$PWD/build" build
+      - run: mkdir Payload && cp -R build/Release-iphoneos/Escaner.app Payload/ && zip -r Escaner.ipa Payload
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Escaner-ipa
+          path: Escaner.ipa

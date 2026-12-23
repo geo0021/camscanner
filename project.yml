@@ -1,0 +1,16 @@
+name: Escaner
+options:
+  bundleIdPrefix: com.geo
+targets:
+  Escaner:
+    type: application
+    platform: iOS
+    deploymentTarget: "16.0"
+    sources: [Sources]
+    info:
+      path: Info.plist
+      properties:
+        CFBundleDisplayName: Escáner
+        UILaunchScreen: {}
+        NSCameraUsageDescription: Para escanear documentos
+        NSPhotoLibraryAddUsageDescription: Para guardar tus escaneos en Fotos
