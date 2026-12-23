@@ -11,23 +11,49 @@ struct Inicio: View {
     @StateObject private var almacen = Almacen()
     @State private var escaneando = false
     @State private var fotos: [PhotosPickerItem] = []
+    @State private var renombrando: Documento?
+    @State private var nombre = ""
+    @State private var busqueda = ""
+
+    var visibles: [Documento] {
+        busqueda.isEmpty ? almacen.docs : almacen.docs.filter { $0.nombre.localizedStandardContains(busqueda) }
+    }
+
+    func pedirNombre(_ d: Documento?) {
+        nombre = d?.nombre ?? ""
+        renombrando = d
+    }
 
     var body: some View {
         NavigationStack {
             List {
-                ForEach(almacen.docs) { d in
-                    NavigationLink("\(d.nombre) (\(d.paginas.count))", value: d)
+                ForEach(visibles) { d in
+                    NavigationLink(value: d) { Fila(doc: d) }
+                        .swipeActions {
+                            Button("Borrar", role: .destructive) { almacen.borrar(d) }
+                            Button("Renombrar") { pedirNombre(d) }.tint(.blue)
+                        }
+                        .contextMenu { Button("Renombrar") { pedirNombre(d) } }
                 }
-                .onDelete { $0.map { almacen.docs[$0] }.forEach(almacen.borrar) }
             }
-            .navigationTitle("Escáner")
+            .searchable(text: $busqueda, prompt: "Buscar documento")
+            .alert("Nombre del documento", isPresented: Binding(get: { renombrando != nil }, set: { if !$0 { renombrando = nil } })) {
+                TextField("Nombre", text: $nombre)
+                Button("Guardar") { if let d = renombrando { almacen.renombrar(d, a: nombre) } }
+                Button("Cancelar", role: .cancel) {}
+            }
+            .navigationTitle("ScanPro")
             .navigationDestination(for: Documento.self) { Detalle(doc: $0) }
             .toolbar {
                 PhotosPicker(selection: $fotos, matching: .images) { Image(systemName: "photo.on.rectangle") }
                 Button { escaneando = true } label: { Image(systemName: "doc.viewfinder") }
             }
             .fullScreenCover(isPresented: $escaneando) {
-                Camara { almacen.guardar($0); escaneando = false }.ignoresSafeArea()
+                Camara { imagenes in
+                    escaneando = false
+                    let nuevo = almacen.guardar(imagenes)
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.7) { pedirNombre(nuevo) }
+                }.ignoresSafeArea()
             }
             .onChange(of: fotos) { items in
                 guard !items.isEmpty else { return }
@@ -38,13 +64,29 @@ struct Inicio: View {
                             imagenes.append(recortar(img))
                         }
                     }
-                    almacen.guardar(imagenes)
+                    pedirNombre(almacen.guardar(imagenes))
                     fotos = []
                 }
             }
             .alert("No se pudo guardar", isPresented: .constant(almacen.error != nil)) {
                 Button("OK") { almacen.error = nil }
             } message: { Text(almacen.error ?? "") }
+        }
+    }
+}
+
+struct Fila: View {
+    let doc: Documento
+    var body: some View {
+        HStack(spacing: 12) {
+            if let u = doc.paginas.first, let img = UIImage(contentsOfFile: u.path)?.preparingThumbnail(of: CGSize(width: 150, height: 200)) {
+                Image(uiImage: img).resizable().scaledToFill().frame(width: 48, height: 64).clipShape(RoundedRectangle(cornerRadius: 6))
+            }
+            VStack(alignment: .leading) {
+                Text(doc.nombre).lineLimit(2)
+                Text("\(doc.fecha.formatted(date: .abbreviated, time: .shortened)) · \(doc.paginas.count) pág.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
         }
     }
 }
@@ -71,13 +113,22 @@ struct Detalle: View {
         .toolbar {
             Menu {
                 Button("Exportar PDF") { pdf() }
-                Button("Exportar fotos (JPG)") { envio = Envio(items: vistas) }
+                Button("Exportar fotos (JPG)") { jpg() }
             } label: { Image(systemName: "square.and.arrow.up") }
         }
         .task(id: filtro) {
             vistas = doc.paginas.compactMap { UIImage(contentsOfFile: $0.path) }.map { aplicar(filtro, $0) }
         }
         .sheet(item: $envio) { Compartir(items: $0.items) }
+    }
+
+    func jpg() {
+        let tmp = FileManager.default.temporaryDirectory
+        let urls: [URL] = vistas.enumerated().compactMap { i, img in
+            let url = tmp.appendingPathComponent("\(doc.nombre) \(i + 1).jpg")
+            return (try? img.jpegData(compressionQuality: 0.85)?.write(to: url)) == nil ? nil : url
+        }
+        envio = Envio(items: urls)
     }
 
     func pdf() {

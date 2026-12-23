@@ -6,6 +6,7 @@ struct Documento: Identifiable, Hashable {
     let url: URL
     var id: URL { url }
     var nombre: String { url.lastPathComponent }
+    var fecha: Date { (try? url.resourceValues(forKeys: [.creationDateKey]))?.creationDate ?? .distantPast }
     var paginas: [URL] {
         let f = (try? FileManager.default.contentsOfDirectory(at: url, includingPropertiesForKeys: nil)) ?? []
         return f.sorted { $0.lastPathComponent < $1.lastPathComponent }
@@ -25,11 +26,12 @@ final class Almacen: ObservableObject {
 
     func cargar() {
         let f = (try? FileManager.default.contentsOfDirectory(at: raiz, includingPropertiesForKeys: nil)) ?? []
-        docs = f.filter { $0.hasDirectoryPath }.map { Documento(url: $0) }.sorted { $0.nombre > $1.nombre }
+        docs = f.filter { $0.hasDirectoryPath }.map { Documento(url: $0) }.sorted { $0.fecha > $1.fecha }
     }
 
-    func guardar(_ imagenes: [UIImage]) {
-        guard !imagenes.isEmpty else { return }
+    @discardableResult
+    func guardar(_ imagenes: [UIImage]) -> Documento? {
+        guard !imagenes.isEmpty else { return nil }
         let df = DateFormatter()
         df.dateFormat = "yyyy-MM-dd HH.mm.ss"
         let carpeta = raiz.appendingPathComponent("Escaneo " + df.string(from: Date()))
@@ -39,6 +41,15 @@ final class Almacen: ObservableObject {
                 try img.jpegData(compressionQuality: 0.95)?.write(to: carpeta.appendingPathComponent(String(format: "%03d.jpg", i + 1)))
             }
         } catch { self.error = error.localizedDescription }
+        cargar()
+        return docs.first { $0.nombre == carpeta.lastPathComponent }
+    }
+
+    func renombrar(_ d: Documento, a nuevo: String) {
+        let limpio = nuevo.replacingOccurrences(of: "/", with: "-").trimmingCharacters(in: CharacterSet.whitespaces.union(CharacterSet(charactersIn: ".")))
+        guard !limpio.isEmpty, limpio != d.nombre else { return }
+        do { try FileManager.default.moveItem(at: d.url, to: raiz.appendingPathComponent(limpio)) }
+        catch { self.error = "Revisa que no exista otro documento con ese nombre." }
         cargar()
     }
 
